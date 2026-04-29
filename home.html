@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Operations Tracker</title>
+    <style>
+        body {
+            margin: 20px;
+        }
+        nav button {
+            margin-right: 10px;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+        }
+
+        .modal-content {
+            background: white;
+            margin: 10% auto;
+            padding: 20px;
+            width: 300px;
+            border-radius: 8px;
+        }
+
+        .inference-item {
+            padding: 8px;
+            margin: 5px 0;
+            background: #f2f2f2;
+            border-radius: 5px;
+        }
+        .hidden {
+            display: none;
+        }
+        table {
+            width: 60%;
+            margin: 40px auto;
+            border-collapse: collapse;
+            font-family: Arial, sans-serif;
+        }
+
+        th {
+            background-color: #4a90d9;
+            color: white;
+            padding: 12px 16px;
+            text-align: center;
+            border: 1px solid #ccc;
+        }
+
+        td {
+            padding: 10px 16px;
+            text-align: center;
+        }
+
+        tr {
+            border: 1px solid grey;
+        }
+        .container {
+            margin-top: 20px;
+        }
+        .flex {
+            display: flex;
+            gap: 20px;
+        }
+    </style>
+</head>
+<body>
+
+<script>
+    let host = "https://project4-1cmg.onrender.com";
+    let selectedPlan = null;
+    let counter = 0;
+
+
+    function showPage(id) {
+        document.querySelectorAll('.container').forEach(d => d.classList.add('hidden'));
+        document.getElementById(id).classList.remove('hidden');
+
+        if (id === "dashboard") loadDashboard();
+        if (id === "plans") loadPlans();
+        if (id === "ledger") loadAccounts();
+        if (id === "report"){
+            loadPlansIntoReportSelect();
+        }
+        if (id === "catalogue"){
+            loadCatalogue();
+            loadProtocols();
+        }
+        if (id === "actions"){
+            loadActions();
+            loadResourceTypes();
+        }
+    }
+
+
+    async function loadDashboard() {
+        const res = await fetch(host + "/api/accounts");
+        const accounts = await res.json();
+
+        const table = document.querySelector("#accountTable tbody");
+        table.innerHTML = "";
+
+        accounts.forEach(a => {
+            const row = document.createElement("tr");
+
+            let alert = a.amount < 0 ? "BELOW ZERO" : "";
+
+            if(a.kind === "POOL") {
+                row.innerHTML = `
+                    <td>${a.name}</td>
+                    <td>${a.kind}</td>
+                    <td>${a.amount}</td>
+                    <td>${alert}</td>
+                `;
+
+                table.appendChild(row);
+            }
+        });
+    }
+
+
+    async function loadPlans() {
+        const res = await fetch(host + "/api/plans");
+        const plans = await res.json();
+
+        const table = document.querySelector("#planTable tbody");
+        table.innerHTML = "";
+
+        plans.forEach(p => {
+            const row = document.createElement("tr");
+
+            row.innerHTML = `
+            <td>${p.id}</td>
+            <td>${p.name}</td>
+            <td><button onclick="loadPlanDetail(${p.id})">View</button></td>
+        `;
+
+            table.appendChild(row);
+        });
+    }
+
+    async function loadPlanDetail(id) {
+        selectedPlan = id;
+        showPage("planDetail");
+
+        const res = await fetch(host + `/api/plans/${id}`);
+        const tree = await res.json();
+
+        const container = document.getElementById("planTree");
+        container.innerHTML = "";
+
+        renderNode(tree, container, 0);
+    }
+
+
+    function renderNode(node, container, level) {
+        let div = document.createElement("div");
+
+        div.style.marginLeft = (level * 20) + "px";
+
+        let type = node.children ? "PLAN" : "ACTION";
+        div.innerHTML = `
+        <b>${node.name}</b> (${type}) - ${node.status}
+    `;
+        //${!node.children ? `<button onclick="selectAction(${node.id})">Open</button>` : ""}
+
+        container.appendChild(div);
+
+        if (node.children) {
+            node.children.forEach(child => renderNode(child, container, level + 1));
+        }
+    }
+
+
+    // async function selectAction(id) {
+    //     selectedAction = id;
+    //     showPage("actionDetail");
+    //
+    //     const res = await fetch(host + `/api/actions/${id}`);
+    //     const action = await res.json();
+    //
+    //     document.getElementById("actionInfo").innerHTML = `
+    //     <b>${action.name}</b><br>
+    //     State: ${action.status}<br>
+    //     Party: ${action.party || "N/A"}<br>
+    //     Location: ${action.location || "N/A"}
+    // `;
+    //
+    //     await loadAllocations(id);
+    // }
+
+
+    // async function actionTransition(type) {
+    //     let url = `/api/actions/${selectedAction}/${type}`;
+    //
+    //     let body = type === "suspend"
+    //         ? JSON.stringify(prompt("Reason:"))
+    //         : null;
+    //
+    //     await fetch(host + url, {
+    //         method: "POST",
+    //         headers: { "Content-Type": "application/json" },
+    //         body: body
+    //     });
+    //
+    //     await selectAction(selectedAction);
+    // }
+
+
+    async function loadAllocations(actionI) {
+        let actionId = actionI.id;
+        const res = await fetch(host + `/api/actions/${actionId}/allocations`);
+        const action = await res.json();
+
+        const table = document.querySelector("#allocationTable tbody");
+        table.innerHTML = "";
+
+        if (!action) return;
+
+        action.forEach(a => {
+            const row = document.createElement("tr");
+            if(a.kind === "SPECIFIC"){
+                row.innerHTML = `
+                    <td>${a.resourceType.name}</td>
+                    <td>${a.quantity}</td>
+                    <td>${a.kind}</td>
+                    <td>${a.assetId}</td>
+                    <td>${a.start}</td>
+                    <td>${a.end}</td>
+                `;
+            }else{
+                row.innerHTML = `
+                    <td>${a.resourceType.name}</td>
+                    <td>${a.quantity}</td>
+                    <td>${a.kind}</td>
+                `;
+            }
+
+
+            table.appendChild(row);
+        });
+    }
+
+    async function loadAccounts() {
+        const res = await fetch(host + "/api/accounts");
+        const accounts = await res.json();
+
+        const table = document.querySelector("#accounts tbody");
+        table.innerHTML = "";
+
+        accounts.forEach(a => {
+            const row = document.createElement("tr");
+            let amount = a.kind === "POOL" ? a.amount : "-";
+            row.innerHTML = `
+                <td>${a.name}</td>
+                <td>${amount}</td>
+                <td><button onclick="loadEntries(${a.id})">Entries</button></td>
+            `;
+
+            table.appendChild(row);
+        });
+    }
+
+    async function loadEntries(id) {
+        const res = await fetch(host + `/api/accounts/${id}/entries`);
+        const entries = await res.json();
+
+        const table = document.querySelector("#entries tbody");
+        table.innerHTML = "";
+
+        entries.forEach(e => {
+            const row = document.createElement("tr");
+
+            row.innerHTML = `
+            <td>${e.amount}</td>
+            <td>${e.chargedAt}</td>
+            <td>${e.bookedAt}</td>
+            <td>${e.proposedAction.id}</td>
+        `;
+
+            table.appendChild(row);
+        });
+    }
+
+
+    async function loadReport(id) {
+        const res = await fetch(host + `/api/plans/${id}/report`);
+        const report = await res.json();
+
+        const container = document.getElementById("reportOutput");
+        container.innerHTML = "";
+
+        report.forEach(r => {
+            const div = document.createElement("div");
+            const indent = "&nbsp;".repeat(r.depth * 4);
+            const status = r.status ?? "UNKNOWN";
+
+            // build allocation string per resource type
+            const allocEntries = Object.entries(r.allocations || {});
+            const allocStr = allocEntries.length > 0
+                ? allocEntries.map(([name, qty]) => `${name}: ${qty}`).join(", ")
+                : "none";
+
+            div.innerHTML = `
+            <div style="margin: 4px 0; font-family: monospace;">
+                ${indent} <b>${r.name}</b>
+                — ${r.type}
+                — Status: <span>${status}</span>
+                — Allocations: <span>${allocStr}</span>
+            </div>
+        `;
+
+            container.appendChild(div);
+        });
+    }
+
+    async function loadPlansIntoReportSelect() {
+        const res = await fetch(host + "/api/plans");
+        const plans = await res.json();
+        const select = document.getElementById("reportPlanSelect");
+
+        console.log(plans)
+
+        plans.forEach(p => {
+            const option = document.createElement("option");
+            option.value = p.id;
+            option.text = p.name;
+            select.appendChild(option);
+        });
+    }
+
+    async function triggerReport() {
+        const id = document.getElementById("reportPlanSelect").value;
+
+        if (!id) {
+            alert("Please select a plan");
+            return;
+        }
+
+        await loadReport(id);
+    }
+
+    async function loadCatalogue() {
+        const protocols = await (await fetch(host + "/api/protocols")).json();
+        const resourceTypes = await (await fetch(host + "/api/resource-types")).json();
+
+        const pTable = document.querySelector("#protocolTable tbody");
+        pTable.innerHTML = "";
+
+        protocols.forEach(p => {
+            let steps = "";
+
+            if (p.steps) {
+                steps = p.steps.map(s =>
+                    `${s.name} (depends: ${(s.dependsOn.length > 0) ? s.dependsOn.map(d => d.name).join(", ") : "none"})`
+                ).join("<br>");
+            }
+
+            const row = document.createElement("tr");
+            row.innerHTML = `
+            <td>${p.id}</td>
+            <td>${p.name}</td>
+            <td>${p.description}</td>
+            <td>${steps}</td>
+        `;
+            pTable.appendChild(row);
+        });
+
+        const rtTable = document.querySelector("#resourceTypeTable tbody");
+        rtTable.innerHTML = "";
+
+        resourceTypes.forEach(r => {
+            const row = document.createElement("tr");
+
+            row.innerHTML = `
+            <td>${r.id}</td>
+            <td>${r.name}</td>
+            <td>${r.kind}</td>
+            <td>${r.unit}</td>
+        `;
+
+            rtTable.appendChild(row);
+        });
+    }
+
+    function addStep() {
+        const container = document.getElementById("stepList");
+
+        const div = document.createElement("div");
+
+        div.innerHTML = `
+        <input placeholder="Step Name">
+        <input placeholder="Sub-protocol ID">
+        <input placeholder="Depends On (step names)">
+    `;
+
+        container.appendChild(div);
+    }
+
+    async function createProtocol(e) {
+        e.preventDefault();
+
+        const steps = Array.from(document.querySelectorAll("#stepList div"))
+            .map(div => {
+                const inputs = div.querySelectorAll("input");
+
+                return {
+                    name: inputs[0].value,
+                    subProtocol: inputs[1].value || null,
+                    dependsOn: inputs[2].value
+                        ? inputs[2].value.split(",").map(s => s.trim())
+                        : []
+                };
+            });
+
+        const body = {
+            name: document.getElementById("protocolName").value,
+            description: document.getElementById("protocolDesc").value,
+            steps: steps
+        };
+
+        await fetch(host + "/api/protocols", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+
+        await loadCatalogue();
+    }
+
+    async function createResourceType(e) {
+        e.preventDefault();
+
+        const body = {
+            name: document.getElementById("rtName").value,
+            kind: document.getElementById("rtKind").value,
+            unit: document.getElementById("rtUnit").value
+        };
+
+        await fetch(host + "/api/resource-types", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+
+        await loadCatalogue();
+    }
+
+    async function loadProtocols() {
+        const res = await fetch(host + "/api/protocols");
+        const data = await res.json();
+
+        const select = document.getElementById("protocolSelect");
+        select.innerHTML = `<option value="">Select Protocol</option>`;
+
+        data.forEach(p => {
+            let opt = document.createElement("option");
+            opt.value = p.id;
+            opt.innerText = p.name;
+            select.appendChild(opt);
+        });
+    }
+
+    async function createPlanFromProtocol(e) {
+        e.preventDefault();
+
+        let body = {
+            name: document.getElementById("planName").value,
+            targetStartDate: document.getElementById("planStart").value
+                ? new Date(document.getElementById("planStart").value).getTime()
+                : null,
+            protocolId: document.getElementById("protocolSelect").value
+        };
+
+        await fetch(host + "/api/plans", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body)
+        });
+
+        await loadPlans();
+    }
+
+    function addRootNode() {
+        addNode(document.getElementById("planBuilder"));
+    }
+
+    function addNode(container) {
+        let wrapper = document.createElement("div");
+        wrapper.className = "plan-node";
+
+        wrapper.innerHTML = `
+        <select class="nodeType">
+            <option value="ACTION">ACTION</option>
+            <option value="PLAN">PLAN</option>
+        </select>
+
+        <input class="nodeName" placeholder="Name">
+
+        <button type="button" onclick="addChild(this)">+ Child</button>
+        <button type="button" onclick="this.parentElement.remove()">Remove</button>
+
+        <div class="children"></div>
+    `;
+
+        container.appendChild(wrapper);
+    }
+
+    function addChild(btn) {
+        let parent = btn.parentElement;
+        let childrenDiv = parent.querySelector(".children");
+
+        addNode(childrenDiv);
+    }
+
+    function addPlanNode(containerId = "planNodeList") {
+        const container = document.getElementById(containerId);
+
+        const div = document.createElement("div");
+        div.style.marginLeft = "20px";
+        div.style.borderLeft = "2px solid #ccc";
+        div.style.paddingLeft = "8px";
+        div.style.marginBottom = "8px";
+
+        div.innerHTML = `
+        <select class="nodeType" onchange="toggleChildButton(this)">
+            <option value="ACTION">ACTION</option>
+            <option value="PLAN">PLAN</option>
+        </select>
+        <input class="nodeName" placeholder="Node Name">
+        <button type="button" onclick="addChildNode(this)">+ Add Child</button>
+        <div class="children"></div>
+    `;
+
+        div.querySelector("button").style.display = "none";
+
+        container.appendChild(div);
+    }
+
+    function toggleChildButton(select) {
+        const btn = select.parentElement.querySelector("button");
+        btn.style.display = select.value === "PLAN" ? "inline" : "none";
+    }
+
+    function addChildNode(btn) {
+        const childContainer = btn.parentElement.querySelector(".children");
+        const tempId = "children_" + counter;
+        counter++;
+        childContainer.id = tempId;
+        addPlanNode(tempId);
+    }
+
+    async function submitManualPlan(e) {
+        e.preventDefault();
+
+        const rootNodes = Array.from(
+            document.getElementById("planNodeList").children
+        ).map(n => buildHierarchy(n));
+
+        const body = {
+            name: document.getElementById("manualPlanName").value,
+            targetStartDate: document.getElementById("manualPlanDate").value || null,
+            children: rootNodes
+        };
+
+        await fetch(host + "/api/plans", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+
+        await loadPlans();
+    }
+
+    function buildHierarchy(nodeElement) {
+        const type = nodeElement.querySelector(".nodeType").value;
+        const name = nodeElement.querySelector(".nodeName").value;
+
+        const obj = { type, name };
+
+        const childrenContainer = nodeElement.querySelector(".children");
+        if (childrenContainer && childrenContainer.children.length > 0) {
+            obj.children = Array.from(childrenContainer.children)
+                .map(child => buildHierarchy(child));
+        }
+
+        return obj;
+    }
+
+    async function loadActions() {
+        const res = await fetch(host + "/api/actions");
+        const plans = await res.json();
+
+        let actions = [];
+
+        function extract(node) {
+            if (node.type === "ACTION" || node.status) {
+                actions.push(node);
+            }
+            if (node.children) {
+                node.children.forEach(extract);
+            }
+        }
+
+        plans.forEach(p => extract(p));
+
+        const select = document.getElementById("actionSelect");
+        select.innerHTML = `<option>Select Action</option>`;
+
+        actions.forEach(a => {
+            let opt = document.createElement("option");
+            opt.value = a.id;
+            opt.innerText = a.name;
+            select.appendChild(opt);
+        });
+    }
+
+    async function loadActionDetail() {
+
+        const id = document.getElementById("actionSelect").value;
+
+        const res = await fetch(host + `/api/actions/${id}`);
+        const action = await res.json();
+
+        document.getElementById("actionName").innerText = action.name;
+        document.getElementById("actionState").innerText = action.status;
+
+        renderTransitions(action);
+        await renderPlanReality(action);
+        await loadAllocations(action);
+    }
+
+    function renderTransitions(action) {
+
+        const container = document.getElementById("actionTransitions");
+        container.innerHTML = "";
+
+        const transitions = {
+            PROPOSED: ["implement", "suspend", "abandon"],
+            IN_PROGRESS: ["complete", "suspend", "abandon"],
+            SUSPENDED: ["resume", "abandon"],
+            COMPLETED: [],
+            ABANDONED: []
+        };
+
+        let allowed = transitions[action.status] || [];
+
+        allowed.forEach(t => {
+            let btn = document.createElement("button");
+            btn.innerText = t;
+            btn.onclick = () => triggerTransition(action.id, t);
+            container.appendChild(btn);
+        });
+    }
+
+    async function triggerTransition(id, action) {
+
+        let body = {};
+
+        if (action === "suspend") {
+            let reason = prompt("Reason:");
+            body.reason = reason;
+        }
+
+        await fetch(host + `/api/actions/${id}/${action}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+
+        await loadActionDetail();
+    }
+
+    async function renderPlanReality(action) {
+
+        const div = document.getElementById("planReality");
+
+        if (!(action.status === "COMPLETED" || action.status === "IN_PROGRESS")) {
+            div.innerHTML = "<i>Not implemented yet</i>";
+            return;
+        }
+
+        const res = await fetch(host + `/api/actions/${action.id}/implement`);
+        const implemented = await res.json();
+
+        console.log(action)
+
+        div.innerHTML = `
+        <b>Planned:</b><br>
+        Party: ${action.party || "N/A"}<br>
+        Location: ${action.location || "N/A"}<br>
+        Start: ${action.timeref || "N/A"}<br>
+
+        <b>Actual:</b><br>
+        Party: ${implemented.actualParty || "N/A"}<br>
+        Location: ${implemented.actualLocation || "N/A"}<br>
+        Start: ${implemented.actualStart || "N/A"}
+    `;
+    }
+
+    async function loadResourceTypes() {
+        const res = await fetch(host + "/api/resource-types");
+        const data = await res.json();
+
+        const select = document.getElementById("allocResourceType");
+        select.innerHTML = "";
+
+        data.forEach(r => {
+            let opt = document.createElement("option");
+            opt.value = r.id;
+            opt.innerText = r.name;
+            select.appendChild(opt);
+        });
+    }
+
+    async function addAllocation(e) {
+        e.preventDefault();
+
+        const actionId = document.getElementById("actionSelect").value;
+
+        let body = {
+            resourceTypeId: document.getElementById("allocResourceType").value,
+            quantity: parseFloat(document.getElementById("allocQty").value),
+            kind: document.getElementById("allocKind").value,
+            assetId: document.getElementById("allocAssetId").value || null,
+            start: document.getElementById("allocStart").value,
+            end: document.getElementById("allocEnd").value
+        };
+
+        await fetch(host + `/api/actions/${actionId}/allocations`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body)
+        });
+
+        await loadActionDetail();
+    }
+
+    // function renderAllocations(action) {
+    //
+    //     const table = document.querySelector("#allocationTable tbody");
+    //     table.innerHTML = "";
+    //
+    //     if (!action.allocations) return;
+    //
+    //     action.allocations.forEach(a => {
+    //
+    //         let time = a.timePeriod
+    //             ? `${a.timePeriod.start} → ${a.timePeriod.end}`
+    //             : "N/A";
+    //
+    //         let row = document.createElement("tr");
+    //
+    //         row.innerHTML = `
+    //         <td>${a.resourceType.name}</td>
+    //         <td>${a.quantity}</td>
+    //         <td>${a.kind}</td>
+    //         <td>${a.assetId || "-"}</td>
+    //         <td>${time}</td>
+    //     `;
+    //
+    //         table.appendChild(row);
+    //     });
+    // }
+
+    showPage("dashboard");
+</script>
+
+<h1>Resource Planning System</h1>
+
+<nav>
+    <button onclick="showPage('dashboard')">Dashboard</button>
+    <button onclick="showPage('actions')">Actions</button>
+    <button onclick="showPage('plans')">Plans</button>
+    <button onclick="showPage('ledger')">Ledger</button>
+    <button onclick="showPage('report')">Report</button>
+    <button onclick="showPage('catalogue')">Catalogue</button>
+</nav>
+
+<div id="dashboard" class="container">
+    <h2>Pool Accounts</h2>
+    <table id="accountTable">
+        <thead>
+        <tr><th>Name</th><th>Kind</th><th>Balance</th><th>Alert</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+
+
+<div id="actions" class="container hidden">
+
+    <h2>Action Detail</h2>
+
+    <select id="actionSelect" onchange="loadActionDetail()"></select>
+
+    <div id="actionDetail">
+
+        <h3 id="actionName"></h3>
+
+        <p><b>Current State:</b> <span id="actionState"></span></p>
+
+        <div id="actionTransitions"></div>
+
+        <hr>
+
+        <h3>Plan vs Reality</h3>
+        <div id="planReality"></div>
+
+        <hr>
+
+        <h3>Resource Allocations</h3>
+
+        <form onsubmit="addAllocation(event)">
+            <select id="allocResourceType"></select>
+
+            <input id="allocQty" type="number" step="any" placeholder="Quantity">
+
+            <select id="allocKind">
+                <option value="GENERAL">GENERAL</option>
+                <option value="SPECIFIC">SPECIFIC</option>
+            </select>
+
+            <input id="allocAssetId" placeholder="Asset ID (optional)">
+            <input id="allocStart" type="date">
+            <input id="allocEnd" type="date">
+
+            <button type="submit">Add Allocation</button>
+        </form>
+
+        <table id="allocationTable">
+            <thead>
+            <tr>
+                <th>Type</th>
+                <th>Qty</th>
+                <th>Kind</th>
+                <th>Asset</th>
+                <th>Start Time</th>
+                <th>End Time</th>
+            </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+    </div>
+</div>
+
+<div id="plans" class="container hidden">
+    <h2>Plans</h2>
+    <table id="planTable">
+        <thead>
+        <tr><th>ID</th><th>Name</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+
+<div id="planDetail" class="container hidden">
+    <button onclick="showPage('plans')">Back</button>
+    <h2>Plan Tree</h2>
+    <div id="planTree"></div>
+</div>
+
+
+<!--<div id="actionDetail" class="container hidden">-->
+<!--    <button onclick="showPage('planDetail')">Back</button>-->
+
+<!--    <h2>Action Detail</h2>-->
+<!--    <div id="actionInfo"></div>-->
+
+<!--    <h3>Transitions</h3>-->
+<!--    <button onclick="actionTransition('implement')">Implement</button>-->
+<!--    <button onclick="actionTransition('complete')">Complete</button>-->
+<!--    <button onclick="actionTransition('suspend')">Suspend</button>-->
+<!--    <button onclick="actionTransition('resume')">Resume</button>-->
+<!--    <button onclick="actionTransition('abandon')">Abandon</button>-->
+
+<!--    <h3>Allocations</h3>-->
+<!--    <form onsubmit="addAllocation(event)">-->
+<!--        <input id="resourceType" placeholder="Resource Type ID">-->
+<!--        <input id="quantity" type="number" step="any">-->
+<!--        <select id="allocKind">-->
+<!--            <option value="GENERAL">GENERAL</option>-->
+<!--            <option value="SPECIFIC">SPECIFIC</option>-->
+<!--        </select>-->
+<!--        <button>Add</button>-->
+<!--    </form>-->
+
+<!--    <table id="allocationTable">-->
+<!--        <thead>-->
+<!--        <tr><th>Resource</th><th>Qty</th><th>Kind</th></tr>-->
+<!--        </thead>-->
+<!--        <tbody></tbody>-->
+<!--    </table>-->
+
+<!--</div>-->
+
+
+<div id="ledger" class="container hidden">
+    <h2>Accounts</h2>
+    <table id="accounts">
+        <thead>
+        <tr><th>Name</th><th>Balance</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <h3>Entries</h3>
+    <table id="entries">
+        <thead>
+        <tr><th>Amount</th><th>Charged</th><th>Booked</th><th>Action</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+</div>
+
+
+<div id="report" class="container hidden">
+    <h3>Plan Report</h3>
+    <select id="reportPlanSelect">
+        <option value="">Select Plan</option>
+    </select>
+    <button onclick="triggerReport()">Load Report</button>
+    <div id="reportOutput"></div>
+</div>
+
+
+<div id="catalogue" class="container hidden">
+
+    <h2>Catalogue</h2>
+
+    <h3>Create Protocol</h3>
+    <form onsubmit="createProtocol(event)">
+        <input id="protocolName" placeholder="Name" required>
+        <input id="protocolDesc" placeholder="Description">
+
+        <h4>Steps</h4>
+        <div id="stepList"></div>
+        <button type="button" onclick="addStep()">+ Add Step</button>
+
+        <button type="submit">Create Protocol</button>
+    </form>
+
+    <h3>Protocols</h3>
+    <table id="protocolTable">
+        <thead>
+        <tr>
+            <th>ID</th><th>Name</th><th>Description</th><th>Steps</th>
+        </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <hr>
+
+    <h3>Create Resource Type</h3>
+    <form onsubmit="createResourceType(event)">
+        <input id="rtName" placeholder="Name" required>
+
+        <select id="rtKind">
+            <option value="ASSET">ASSET</option>
+            <option value="CONSUMABLE">CONSUMABLE</option>
+        </select>
+
+        <input id="rtUnit" placeholder="Unit (e.g. hours, kg)">
+
+        <button type="submit">Create Resource Type</button>
+    </form>
+
+    <h3>Resource Types</h3>
+    <table id="resourceTypeTable">
+        <thead>
+        <tr>
+            <th>ID</th><th>Name</th><th>Kind</th><th>Unit</th>
+        </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <hr>
+
+    <h3>Create Plan From Protocol</h3>
+    <form onsubmit="createPlanFromProtocol(event)">
+        <input id="planName" placeholder="Plan Name" required>
+        <input id="planStart" type="date">
+
+        <select id="protocolSelect"></select>
+
+        <button type="submit">Create Plan</button>
+    </form>
+
+    <hr>
+
+    <h3>Create Plan From Scratch</h3>
+    <form onsubmit="submitManualPlan(event)">
+        <input id="manualPlanName" placeholder="Plan Name" required>
+        <input id="manualPlanDate" type="date">
+
+        <h4>Nodes</h4>
+        <div id="planNodeList"></div>
+        <button type="button" onclick="addPlanNode()">+ Add Node</button>
+
+        <button type="submit">Create Plan</button>
+    </form>
+
+</div>
+
+
+</body>
+
+</html>
